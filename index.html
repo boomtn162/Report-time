@@ -3459,13 +3459,24 @@ const APPS_SCRIPT_SOURCE =   "var SHEET_NAME = 'รายงาน';\n" +
   "      var col = cols[c] + 1;\n" +
   "      var range = sheet.getRange(2, col, lastRow - 1, 1);\n" +
   "      var values = range.getValues();\n" +
+  "      var out = [];\n" +
+  "      var anyChanged = false;\n" +
   "      for (var r = 0; r < values.length; r++) {\n" +
   "        var text = dotTimeFromCell_(values[r][0]);\n" +
-  "        if (text === null) continue;\n" +
-  "        var cell = sheet.getRange(r + 2, col);\n" +
-  "        cell.setNumberFormat('@');\n" +
-  "        cell.setValue(text);\n" +
-  "        changed++;\n" +
+  "        if (text === null) {\n" +
+  "          out.push([values[r][0]]);\n" +
+  "        } else {\n" +
+  "          out.push([text]);\n" +
+  "          changed++;\n" +
+  "          anyChanged = true;\n" +
+  "        }\n" +
+  "      }\n" +
+  "      // One batched read + one batched write per column (not per cell) —\n" +
+  "      // looping getRange()/setValue() per cell is what blew past Apps\n" +
+  "      // Script's execution time limit on a sheet this size.\n" +
+  "      if (anyChanged) {\n" +
+  "        range.setNumberFormat('@');\n" +
+  "        range.setValues(out);\n" +
   "      }\n" +
   "    }\n" +
   "  }\n" +
