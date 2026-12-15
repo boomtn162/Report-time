@@ -2207,11 +2207,13 @@ async function syncFromGoogleSheet(){
   // the first place. Each request already retries once on its own
   // (fetchCsvWithRetry).
   let stillFailing = [];
+  const lastFailReason = {};
   await runWithConcurrency(pending, 4, async (station)=>{
     try{
       rowCount += await syncOneStation(station);
     }catch(e){
       stillFailing.push(station);
+      lastFailReason[station] = e.message || String(e);
       console.warn('[sheet sync] failed for station "' + station + '":', e.message || e);
     }
   });
@@ -2228,8 +2230,10 @@ async function syncFromGoogleSheet(){
     await runWithConcurrency(retryThisSweep, 4, async (station)=>{
       try{
         rowCount += await syncOneStation(station);
+        delete lastFailReason[station];
       }catch(e){
         stillFailing.push(station);
+        lastFailReason[station] = e.message || String(e);
         console.warn('[sheet sync] still failing for station "' + station + '" after sweep ' + (sweep+1) + ':', e.message || e);
       }
     });
@@ -2243,7 +2247,10 @@ async function syncFromGoogleSheet(){
       new Date().toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit'}), 'is-ok');
     setTimeout(()=>{ const bar = document.getElementById('sheetSyncBar'); if(bar) bar.hidden = true; }, 4000);
   } else if(okCount > 0){
-    sheetSyncBarSet('⚠️ ซิงก์ได้ ' + okCount + '/' + total + ' สถานี ใช้ข้อมูลออฟไลน์แทนสำหรับส่วนที่เหลือ', 'is-error');
+    const detail = stillFailing.length <= 3
+      ? ' (' + stillFailing.map(s => s + ': ' + (lastFailReason[s] || '?')).join(', ') + ')'
+      : '';
+    sheetSyncBarSet('⚠️ ซิงก์ได้ ' + okCount + '/' + total + ' สถานี ใช้ข้อมูลออฟไลน์แทนสำหรับส่วนที่เหลือ' + detail, 'is-error');
   } else {
     sheetSyncBarSet('⚠️ ดึงข้อมูลจาก Google Sheet ไม่ได้ (อาจยังไม่ได้เปิดแชร์แบบสาธารณะ หรือ Google จำกัดคำขอชั่วคราว) กำลังใช้ตารางเวลาสำรองในเครื่อง', 'is-error');
   }
