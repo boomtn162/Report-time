@@ -254,6 +254,9 @@
   .check-row-label{
     color:var(--ink);
   }
+  .note.warn-note{
+    color:#b3261e;
+  }
   select, input[type=text], input[type=time]{
     width:100%;
     padding:11px 12px;
@@ -580,6 +583,9 @@
   }
   html[data-theme="dark"] .check-row-label{
     color:#c9beac;
+  }
+  html[data-theme="dark"] .note.warn-note{
+    color:#ff8a80;
   }
   html[data-theme="dark"] select,
   html[data-theme="dark"] input[type=text],
@@ -920,6 +926,7 @@
       <button type="button" class="btn-ghost" id="copyAppsScriptBtn" style="flex:1;">📋 คัดลอกโค้ด</button>
     </div>
     <pre id="appsScriptCode" class="code-block" style="display:none;"></pre>
+    <div id="appsScriptDriftNote" class="note warn-note" style="display:none;margin-top:8px;">⚠️ โค้ด Apps Script มีการอัปเดตใหม่ตั้งแต่ครั้งล่าสุดที่คัดลอก แนะนำให้คัดลอกโค้ดด้านบนไปวางทับในโปรเจกต์ Apps Script เดิมอีกครั้ง</div>
 
     <div class="divider-label" style="margin-top:16px;">วิธีแก้ไขเวลาตามตารางในชีตให้ปลอดภัย (ไม่ให้ข้อมูลพัง)</div>
     <ul class="setup-steps">
@@ -933,7 +940,13 @@
   </div>
 
   <div class="card">
-    <h2><span class="num">3</span>รายงานที่บันทึกไว้ (จาก Google Sheet)</h2>
+    <h2><span class="num">3</span>ขบวนที่เพิ่มเองทั้งหมด</h2>
+    <div id="customTrainsStatus" class="note">—</div>
+    <div id="customTrainsList"></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">4</span>รายงานที่บันทึกไว้ (จาก Google Sheet)</h2>
     <div class="search-row">
       <input type="text" id="sheetReportsSearch" placeholder="ค้นหาสถานี/ขบวน...">
     </div>
@@ -2347,6 +2360,46 @@ async function loadCustomTrains(){
   }catch(e){ /* best-effort only */ }
 }
 
+// Settings-tab list of every custom train across every station, so they
+// don't have to go select a train in the Report tab first just to find and
+// delete one — all added trains, wherever they live, show up here at once.
+function renderCustomTrainsList(){
+  const listEl = document.getElementById('customTrainsList');
+  const statusEl = document.getElementById('customTrainsStatus');
+  if(!listEl) return;
+  const customTrainNos = Object.keys(ALL_TRAINS)
+    .filter(t => ALL_TRAINS[t].custom)
+    .sort((a,b) => a.localeCompare(b, 'th'));
+  if(statusEl) statusEl.textContent = customTrainNos.length
+    ? customTrainNos.length + ' ขบวน'
+    : 'ยังไม่มีขบวนที่เพิ่มเอง';
+  listEl.innerHTML = '';
+  customTrainNos.forEach(trainNo=>{
+    const rec = ALL_TRAINS[trainNo];
+    const div = document.createElement('div');
+    div.className = 'history-item';
+    const stationLines = Object.keys(rec.schedule || {}).map(station=>{
+      const s = rec.schedule[station];
+      return '<div class="line">' + escapeHtml(station) + ': ถึง ' + escapeHtml(s.arr) + ' ออก ' + escapeHtml(s.dep) + '</div>';
+    }).join('');
+    div.innerHTML =
+      '<div class="hdr"><span>ขบวน ' + escapeHtml(trainNo) + (rec.meta ? ' — ' + escapeHtml(rec.meta) : '') + '</span><button class="del" data-train="' + escapeHtml(trainNo) + '">🗑</button></div>' +
+      stationLines;
+    listEl.appendChild(div);
+  });
+  listEl.querySelectorAll('.del').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const trainNo = btn.getAttribute('data-train');
+      if(!confirm('ลบขบวน ' + trainNo + ' ที่เพิ่มเองออกจากเครื่องนี้ใช่ไหม?')) return;
+      await storageDelete('customtrain:' + trainNo);
+      delete ALL_TRAINS[trainNo];
+      renderCustomTrainsList();
+      populateTrains();
+      updateBadgeAndSchedule();
+    });
+  });
+}
+
 // populate the station dropdown once, using the merged station list
 function renderStationOptions(){
   const prev = stationSelect.value;
@@ -3212,6 +3265,7 @@ if(addTrainSaveBtn){
     document.getElementById('newTrainDep').value = '';
     populateTrains();
     if(stationSelect.value === station) updateBadgeAndSchedule();
+    renderCustomTrainsList();
     addTrainSaveBtn.disabled = false;
   });
 }
@@ -3231,6 +3285,7 @@ if(deleteTrainBtn){
     document.getElementById('newTrainDep').value = '';
     populateTrains();
     updateBadgeAndSchedule();
+    renderCustomTrainsList();
   });
 }
 
@@ -3302,6 +3357,7 @@ document.getElementById('saveSheetSettingsBtn').addEventListener('click', async 
   APPS_SCRIPT_URL = newUrl;
   await storageSet('pref:appsScriptUrl', newUrl);
   updateSheetSettingsInputs();
+  updateAppsScriptDriftNote();
   const savedNote = document.getElementById('sheetSettingsSavedNote');
   savedNote.style.display = 'block';
   setTimeout(()=>{ savedNote.style.display = 'none'; }, 3000);
@@ -3311,6 +3367,11 @@ document.getElementById('saveSheetSettingsBtn').addEventListener('click', async 
 
 // Apps Script source the user pastes into Extensions > Apps Script, once, to
 // let this static page (no backend of its own) append rows to their Sheet.
+// Bump this string whenever APPS_SCRIPT_SOURCE changes in a way the user's
+// already-deployed copy needs — it drives the "code has an update" note so
+// a change here doesn't silently drift from what they actually have pasted
+// into their own Apps Script project.
+const APPS_SCRIPT_VERSION = '2026-12-15';
 const APPS_SCRIPT_SOURCE =   "var SHEET_NAME = 'รายงาน';\n" +
   "var HEADER = ['วันที่','วันที่เวลา','สถานี','ขบวน','ถึง','ผลถึง','ออก/ผ่าน','ผลออก','ขบวนหลีก','หลีกถึง','ผลหลีกถึง','หลีกออก','ผลหลีกออก','สรุปรายงาน','รหัส'];\n" +
   "var REPORT_COLS = HEADER.length; // 15 — last one (รหัส) is hidden, used only to find/delete a row\n" +
@@ -3507,9 +3568,21 @@ if(toggleAppsScriptBtn && appsScriptCodeEl){
     toggleAppsScriptBtn.textContent = isHidden ? '🙈 ซ่อนโค้ด Apps Script' : '👁️ แสดงโค้ด Apps Script';
   });
 }
+// Warns when the embedded Apps Script source has moved on since the user
+// last copied it into their own Apps Script project — otherwise a code
+// update here can silently drift from what they actually have deployed
+// (exactly what happened with the ตามเวลา/ตรงเวลา colorizing fix).
+async function updateAppsScriptDriftNote(){
+  const note = document.getElementById('appsScriptDriftNote');
+  if(!note) return;
+  const copiedVersion = await storageGet('pref:appsScriptCopiedVersion');
+  note.style.display = (APPS_SCRIPT_URL && copiedVersion !== APPS_SCRIPT_VERSION) ? 'block' : 'none';
+}
 document.getElementById('copyAppsScriptBtn').addEventListener('click', async ()=>{
   try{
     await navigator.clipboard.writeText(APPS_SCRIPT_SOURCE);
+    await storageSet('pref:appsScriptCopiedVersion', APPS_SCRIPT_VERSION);
+    updateAppsScriptDriftNote();
     showToast('คัดลอกโค้ดแล้ว');
   }catch(e){
     showToast('คัดลอกไม่สำเร็จ ลองเลือกข้อความเองแทน');
@@ -3677,9 +3750,11 @@ document.getElementById('sheetReportsSearch').addEventListener('input', renderSh
   const savedAppsScriptUrl = await storageGet('pref:appsScriptUrl');
   if(savedAppsScriptUrl) APPS_SCRIPT_URL = savedAppsScriptUrl;
   updateSheetSettingsInputs();
+  updateAppsScriptDriftNote();
 
   await loadCustomTrains();
   renderStationOptions();
+  renderCustomTrainsList();
 
   // จำสถานี/ขบวนล่าสุด — เด้งกลับไปที่เดิมอัตโนมัติ ไม่ต้องเลือกใหม่ทุกครั้ง
   const lastStation = await storageGet('lastSelection:station');
