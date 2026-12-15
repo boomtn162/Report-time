@@ -3432,6 +3432,56 @@ const APPS_SCRIPT_SOURCE =   "var SHEET_NAME = 'รายงาน';\n" +
   "  formatReportHeader(sheet);\n" +
   "  var lastRow = sheet.getLastRow();\n" +
   "  for (var r = 2; r <= lastRow; r++) formatReportRow(sheet, r);\n" +
+  "}\n" +
+  "\n" +
+  "// Run this once from the Apps Script editor (select it in the function\n" +
+  "// dropdown at the top, then click ▶ Run) to rewrite every time cell\n" +
+  "// (\"เวลาถึง\"/\"เวลาออก\" columns) on every schedule tab into the \"H.MM\"\n" +
+  "// (dot) format the app expects, and lock those cells as plain text so\n" +
+  "// Google Sheets stops auto-converting them back into a Time value.\n" +
+  "// Skips the \"รายงาน\" tab and any tab without those two columns.\n" +
+  "function convertScheduleTimesToDotFormat() {\n" +
+  "  var ss = SpreadsheetApp.getActiveSpreadsheet();\n" +
+  "  var sheets = ss.getSheets();\n" +
+  "  var changed = 0;\n" +
+  "  for (var s = 0; s < sheets.length; s++) {\n" +
+  "    var sheet = sheets[s];\n" +
+  "    if (sheet.getName() === SHEET_NAME) continue;\n" +
+  "    var lastRow = sheet.getLastRow();\n" +
+  "    var lastCol = sheet.getLastColumn();\n" +
+  "    if (lastRow < 2 || lastCol < 1) continue;\n" +
+  "    var header = sheet.getRange(1, 1, 1, lastCol).getValues()[0];\n" +
+  "    var iArr = header.indexOf('เวลาถึง');\n" +
+  "    var iDep = header.indexOf('เวลาออก');\n" +
+  "    var cols = [iArr, iDep].filter(function (i) { return i !== -1; });\n" +
+  "    if (!cols.length) continue;\n" +
+  "    for (var c = 0; c < cols.length; c++) {\n" +
+  "      var col = cols[c] + 1;\n" +
+  "      var range = sheet.getRange(2, col, lastRow - 1, 1);\n" +
+  "      var values = range.getValues();\n" +
+  "      for (var r = 0; r < values.length; r++) {\n" +
+  "        var text = dotTimeFromCell_(values[r][0]);\n" +
+  "        if (text === null) continue;\n" +
+  "        var cell = sheet.getRange(r + 2, col);\n" +
+  "        cell.setNumberFormat('@');\n" +
+  "        cell.setValue(text);\n" +
+  "        changed++;\n" +
+  "      }\n" +
+  "    }\n" +
+  "  }\n" +
+  "  SpreadsheetApp.getUi().alert('แปลงเวลาเป็นรูปแบบจุด (.) แล้ว ' + changed + ' เซลล์');\n" +
+  "}\n" +
+  "\n" +
+  "function dotTimeFromCell_(raw) {\n" +
+  "  if (raw instanceof Date) {\n" +
+  "    var h = raw.getHours(), m = raw.getMinutes();\n" +
+  "    return h + '.' + (m < 10 ? '0' + m : m);\n" +
+  "  }\n" +
+  "  var t = String(raw == null ? '' : raw).trim();\n" +
+  "  if (!t || t === '-' || /^\\d{1,2}\\.\\d{2}$/.test(t)) return null;\n" +
+  "  var m1 = t.match(/^(\\d{1,2}):(\\d{2})(?::\\d{2})?\\s*$/);\n" +
+  "  if (m1) return m1[1] + '.' + m1[2];\n" +
+  "  return null;\n" +
   "}";
 
 const appsScriptCodeEl = document.getElementById('appsScriptCode');
