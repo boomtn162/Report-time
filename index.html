@@ -916,8 +916,11 @@
       <li>ตั้งค่า Execute as: <b>Me</b>, Who has access: <b>Anyone</b> → กด <b>Deploy</b></li>
       <li>คัดลอก URL ที่ได้ มาวางในช่อง "Apps Script Web App URL" ด้านบน แล้วกดบันทึก</li>
     </ol>
-    <button type="button" class="btn-ghost" id="copyAppsScriptBtn" style="width:100%;margin-bottom:6px;">📋 คัดลอกโค้ด Apps Script</button>
-    <pre id="appsScriptCode" class="code-block"></pre>
+    <div class="btn-row" style="margin-top:0;margin-bottom:6px;">
+      <button type="button" class="btn-ghost" id="toggleAppsScriptBtn" style="flex:1;">👁️ แสดงโค้ด Apps Script</button>
+      <button type="button" class="btn-ghost" id="copyAppsScriptBtn" style="flex:1;">📋 คัดลอกโค้ด</button>
+    </div>
+    <pre id="appsScriptCode" class="code-block" style="display:none;"></pre>
 
     <div class="divider-label" style="margin-top:16px;">วิธีแก้ไขเวลาตามตารางในชีตให้ปลอดภัย (ไม่ให้ข้อมูลพัง)</div>
     <ul class="setup-steps">
@@ -3497,6 +3500,14 @@ const APPS_SCRIPT_SOURCE =   "var SHEET_NAME = 'รายงาน';\n" +
 
 const appsScriptCodeEl = document.getElementById('appsScriptCode');
 if(appsScriptCodeEl) appsScriptCodeEl.textContent = APPS_SCRIPT_SOURCE;
+const toggleAppsScriptBtn = document.getElementById('toggleAppsScriptBtn');
+if(toggleAppsScriptBtn && appsScriptCodeEl){
+  toggleAppsScriptBtn.addEventListener('click', ()=>{
+    const isHidden = appsScriptCodeEl.style.display === 'none';
+    appsScriptCodeEl.style.display = isHidden ? 'block' : 'none';
+    toggleAppsScriptBtn.textContent = isHidden ? '🙈 ซ่อนโค้ด Apps Script' : '👁️ แสดงโค้ด Apps Script';
+  });
+}
 document.getElementById('copyAppsScriptBtn').addEventListener('click', async ()=>{
   try{
     await navigator.clipboard.writeText(APPS_SCRIPT_SOURCE);
