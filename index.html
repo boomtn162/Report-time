@@ -2098,6 +2098,50 @@ function cleanHeaderCell(h){
   return String(h || '').replace(/[﻿​-‍]/g, '').trim();
 }
 
+// Recovers a specific, recurring Google Sheets edit mistake: several trains'
+// worth of a station's data (header row + multiple data rows) end up jammed
+// into the cells of a single row as space-separated text, e.g. a "ขบวน"
+// cell literally containing "ขบวน 456 453 171 37 448" instead of a clean
+// header followed by five separate data rows. Each affected cell still has
+// the original column's values packed in order, so this is fully
+// reconstructable — but only attempted when the train-number column AND at
+// least one time column both show the exact same count of packed values;
+// anything less consistent is left alone (returns null) rather than guessed
+// at, since this is schedule data people rely on.
+const SHEET_KNOWN_HEADERS = ['ขบวน', 'ประเภท', 'สาย', 'เวลาถึง', 'เวลาออก'];
+function trySplitSquishedHeaderRow(rawCells){
+  const cells = rawCells.map(cleanHeaderCell);
+  let n = null;
+  const perColumnTokens = cells.map(cell=>{
+    const matched = SHEET_KNOWN_HEADERS.find(h => cell === h || cell.indexOf(h + ' ') === 0);
+    if(!matched) return null;
+    if(cell === matched) return [matched];
+    const rest = cell.slice(matched.length).trim();
+    const tokens = matched === 'สาย'
+      ? rest.split(/\s+(?=ขาขึ้น:|ขาล่อง:)/).map(t => t.trim()).filter(Boolean)
+      : rest.split(/\s+/).filter(Boolean);
+    return [matched, ...tokens];
+  });
+  function countFor(h){
+    const col = perColumnTokens.find(t => t && t[0] === h && t.length > 1);
+    return col ? col.length - 1 : null;
+  }
+  const trainCount = countFor('ขบวน');
+  const arrCount = countFor('เวลาถึง');
+  const depCount = countFor('เวลาออก');
+  if(!trainCount || trainCount < 2) return null;
+  if(arrCount === null && depCount === null) return null; // need at least one time column to safely map
+  if(arrCount !== null && arrCount !== trainCount) return null;
+  if(depCount !== null && depCount !== trainCount) return null;
+  n = trainCount;
+  const headerRow = cells.map((orig, i) => perColumnTokens[i] ? perColumnTokens[i][0] : orig);
+  const dataRows = [];
+  for(let r = 0; r < n; r++){
+    dataRows.push(cells.map((orig, i) => perColumnTokens[i] ? (perColumnTokens[i][r + 1] ?? '') : orig));
+  }
+  return [headerRow, ...dataRows];
+}
+
 // A "เวลาถึง"/"เวลาออก" cell someone typed as e.g. "9:23" without first
 // setting the column to Plain text gets auto-detected by Sheets as a TIME
 // value — and its CSV export then comes back as something other than the
@@ -2155,8 +2199,16 @@ async function syncOneStation(station){
   // for one that actually contains "ขบวน".
   let headerRowIdx = -1, header = null, iTrain = -1;
   for(let r = 0; r < Math.min(5, rows.length); r++){
-    const candidate = rows[r].map(cleanHeaderCell);
-    const idx = candidate.indexOf('ขบวน');
+    let candidate = rows[r].map(cleanHeaderCell);
+    let idx = candidate.indexOf('ขบวน');
+    if(idx === -1){
+      const unpacked = trySplitSquishedHeaderRow(rows[r]);
+      if(unpacked){
+        rows.splice(r, 1, ...unpacked);
+        candidate = rows[r].map(cleanHeaderCell);
+        idx = candidate.indexOf('ขบวน');
+      }
+    }
     if(idx !== -1){ headerRowIdx = r; header = candidate; iTrain = idx; break; }
   }
   if(headerRowIdx === -1){
